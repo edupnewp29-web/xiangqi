@@ -51,7 +51,7 @@ BoardView.prototype.render=function(st){
     s+='<ellipse cx="3" cy="8" rx="46" ry="45" fill="rgba(40,20,5,.45)"/>'+
       '<circle r="46" fill="url(#prim)"/><circle r="41" fill="url(#pg)"/>'+
       '<circle r="36" fill="none" stroke="'+col+'" stroke-width="2.5"/><circle r="34" fill="none" stroke="rgba(255,255,255,.55)" stroke-width="1"/>';
-    s+='<text y="18" font-size="50" text-anchor="middle" fill="'+col+'" class="kai" font-weight="700">'+pieceName(p)+'</text>';
+    s+='<text y="19" font-size="52" text-anchor="middle" fill="'+col+'" stroke="'+col+'" stroke-width="1.6" stroke-linejoin="round" class="kai" font-weight="900">'+pieceName(p)+'</text>';
     if(st.last&&i===(st.last&127))s+='<circle r="48" fill="none" stroke="#1565c0" stroke-width="5"/>';
     if(i===st.sel)s+='<circle r="49" fill="none" stroke="#2e7d32" stroke-width="7"/>';
     s+='</g>';}
