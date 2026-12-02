@@ -73,7 +73,7 @@ var Game=(function(){
     var hit=G.targets.filter(function(m){return (m&127)===sq;});
     if(hit.length){var m=hit[0];G.sel=-1;G.targets=[];onMove(m);return;}
     var q=G.b[sq];
-    if(q&&(q>>3)===G.player&&sq!==G.sel){G.sel=sq;G.targets=legalMoves(G.b,G.side).filter(function(m){return (m>>7)===sq;});}
+    if(q&&(q>>3)===G.player&&sq!==G.sel){Sound.select();G.sel=sq;G.targets=legalMoves(G.b,G.side).filter(function(m){return (m>>7)===sq;});}
     else{G.sel=-1;G.targets=[];}
     render();
   }
@@ -141,7 +141,7 @@ var Game=(function(){
     }
     var p=posAt(ply);
     A={ply:ply,b0:p.b,s0:p.side,lines:lines,li:Math.min(sel||0,lines.length-1),cur:0,ev:{},sel:-1,targets:[],busy:false};
-    A.line=A.lines[A.li].moves.slice();
+    A.line=A.lines[A.li].moves.slice();anaSanitize();
     /* reuse the coach's own analysis so explanations stay consistent */
     for(var j=ply;j<=G.moves.length;j++){var ej=G.evals[j];if(ej){var pj=posAt(j);A.ev[toFen(pj.b,pj.side)]=ej;}}
     if(sel===1||(lines.length===1))A.cur=Math.min(1,A.line.length);
@@ -158,13 +158,24 @@ var Game=(function(){
   function anaGo(k){
     if(!A)return;
     if(k>A.line.length){anaExtend();return;}
+    if(k===A.cur+1&&k<=A.line.length){var pa=anaPos(A.cur);Sound.forMove(pa.b,A.line[A.cur]);}
     A.cur=Math.max(0,k);A.sel=-1;A.targets=[];render();renderAna();
   }
   /* at the end of a line: let the engine play the next move */
   function anaExtend(){
-    var a=A,pos=anaPos(a.line.length);if(!legalMoves(pos.b,pos.side).length){toast('棋局已結束');return;}
+    var a=A;if(a.busy)return;
+    var len=a.line.length,pos=anaPos(len);if(!legalMoves(pos.b,pos.side).length){toast('棋局已結束');return;}
     a.busy=true;renderAna();
-    anaEval(a.line.length).then(function(e){if(A!==a)return;a.busy=false;if(e&&e.move){a.line.push(e.move);a.cur=a.line.length;}render();renderAna();});
+    anaEval(len).then(function(e){if(A!==a)return;a.busy=false;
+      /* only extend if the line is unchanged and the move is legal here */
+      if(e&&e.move&&a.line.length===len){var p2=anaPos(len);if(legalMoves(p2.b,p2.side).indexOf(e.move)>=0){a.line.push(e.move);a.cur=a.line.length;}}
+      render();renderAna();});
+  }
+  /* safety net: cut the line at the first move that is not legal in its position */
+  function anaSanitize(){
+    var b=A.b0.slice(),sd=A.s0;
+    for(var i=0;i<A.line.length;i++){if(legalMoves(b,sd).indexOf(A.line[i])<0){A.line.length=i;break;}applyMove(b,A.line[i]);sd=1-sd;}
+    if(A.cur>A.line.length)A.cur=A.line.length;
   }
   function anaKey(k){var p=anaPos(k);return toFen(p.b,p.side);}
   function anaEval(k){
@@ -174,12 +185,13 @@ var Game=(function(){
     return coachEng.run({cmd:'think',board:p.b,side:p.side,opts:{time:800,analyze:true}}).then(function(r){if(r){r.side=p.side;a.ev[key]=r;}return r;});
   }
   function anaTap(sq){
+    if(A.busy)return;
     var pos=anaPos(A.cur);
     var hit=A.targets.filter(function(m){return (m&127)===sq;});
     if(hit.length){var m=hit[0];A.sel=-1;A.targets=[];
       if(A.line[A.cur]===m){anaGo(A.cur+1);return;}
       /* new branch: user's own move, then engine predicts the continuation */
-      var a=A;a.line=a.line.slice(0,a.cur).concat([m]);a.cur++;a.custom=true;a.busy=true;render();renderAna();
+      var a=A;Sound.forMove(pos.b,m);a.line=a.line.slice(0,a.cur).concat([m]);a.cur++;a.custom=true;a.busy=true;render();renderAna();
       anaEval(a.cur).then(function(e){if(A!==a)return;a.busy=false;
         if(e&&e.pv&&a.line.length===a.cur){var pb=anaPos(a.cur),bb=pb.b.slice(),sd=pb.side,ok=[];
           for(var i=0;i<e.pv.length&&i<8;i++){if(legalMoves(bb,sd).indexOf(e.pv[i])<0)break;ok.push(e.pv[i]);applyMove(bb,e.pv[i]);sd=1-sd;}
@@ -192,6 +204,7 @@ var Game=(function(){
     render();
   }
   function renderAnaBoard(){
+    anaSanitize();
     bv.flip=G.player===1;
     var pos=anaPos(A.cur),arrows=[];
     if(A.cur<A.line.length)arrows.push({m:A.line[A.cur],color:'g',label:'下'});
@@ -282,7 +295,7 @@ var Game=(function(){
   function aiPlayerMove(m){
     var ply=G.moves.length,g=G,tok=G.tok;
     G.threat=null;G.mateHint=0;viewPly=null;
-    push(m);
+    Sound.forMove(G.b,m);push(m);
     if(G.coach){
       var ph={ply:ply,pending:true,cn:moveToCN(posAt(ply).b,m),desc:['教練分析中…'],gr:{t:'…',c:'#999'},lines:[],loss:0};feed.unshift(ph);
       G.coachBusy=true;
@@ -318,7 +331,7 @@ var Game=(function(){
     pick.then(function(r){
       if(!r||stale(tok))return;G.thinking=false;
       var ply=G.moves.length;feed.unshift({ai:true,cn:moveToCN(G.b,r.move),desc:describeMove(G.b,r.move,ply),ply:ply});
-      push(r.move);afterAIMove();
+      Sound.forMove(G.b,r.move);push(r.move);afterAIMove();
     });
   }
   function undo(){
@@ -340,6 +353,7 @@ var Game=(function(){
   }
   function endAI(){
     if(G.ended)return;G.ended=true;aiEng.reset();
+    setTimeout(function(){if(G.winner===-1)Sound.draw();else if(G.winner===G.player)Sound.win();else Sound.lose();},350);
     try{localStorage.removeItem('xq-live');}catch(e){}
     var score=G.winner===-1?0.5:G.winner===G.player?1:0,lv=LEVELS[G.level],delta=0,rated=G.rated&&!G.helped;
     if(rated){delta=elo(P.rating,lv.r,score,P.games<10?40:24);P.rating+=delta;G.endInfo='Rating '+(delta>=0?'+':'')+delta+' → '+P.rating;}
@@ -375,7 +389,7 @@ var Game=(function(){
       render();renderReview();});
   }
   function navTools(){return [{t:'⏮',f:function(){setView(0);}},{t:'◀',f:function(){setView(Math.max(0,(viewPly||0)-1));}},{t:'▶',f:function(){setView(Math.min(G.moves.length,(viewPly||0)+1));}},{t:'⏭',f:function(){setView(G.moves.length);}}];}
-  function setView(k){viewPly=k;G.arrows=[];
+  function setView(k){var prev=viewPly;if(prev!==null&&k===prev+1&&k>0){var pp=posAt(k-1);Sound.forMove(pp.b,G.moves[k-1]);}viewPly=k;G.arrows=[];
     if(G.mode==='review')renderReview();
     if(G.mode==='replay'){G.sel=-1;G.targets=[];renderReplay();}
     render();}
@@ -442,22 +456,22 @@ var Game=(function(){
     setTimeout(function(){if(G.mode!=='puzzle')return;G.arrows=[];G.pzMsg='';G.pzCls='';render();},1100);
   }
   function pzAccept(m,onLine){
-    var tok=G.tok;G.onLine=G.onLine!==false&&onLine;push(m);G.pzMsg='好棋！';G.pzCls='';render();
+    var tok=G.tok;G.onLine=G.onLine!==false&&onLine;Sound.forMove(G.b,m);push(m);G.pzMsg='好棋！';G.pzCls='';render();
     if(G.over){pzSolved();return;}
     G.busy=true;
     var rep=G.onLine?G.pz.sol[G.step*2+1]:0;
     var p=rep&&legalMoves(G.b,G.side).indexOf(rep)>=0?Promise.resolve({move:rep}):coachEng.run({cmd:'think',board:G.b.slice(),side:G.side,opts:{time:900,exact:true}});
-    p.then(function(r){if(stale(tok)||!r)return;setTimeout(function(){if(stale(tok))return;push(r.move);G.step++;G.busy=false;G.pzMsg='';render();if(G.over)pzSolved();},450);});
+    p.then(function(r){if(stale(tok)||!r)return;setTimeout(function(){if(stale(tok))return;Sound.forMove(G.b,r.move);push(r.move);G.step++;G.busy=false;G.pzMsg='';render();if(G.over)pzSolved();},450);});
   }
   function tacSolved(m,main,shown){
     var pz=G.pz,first=G.tries===0&&!G.helped,b0=G.b.slice();
     if(!G.solved){G.solved=true;if(!PZ.placement&&!shown){P.puzzles[G.pzId]={t:Date.now(),first:first};saveP();}}
-    push(m);G.arrows=[{m:m,color:'g'}];G.pzMsg=shown?'答案':'✓ 正確！';G.pzCls='over';render();
+    Sound.forMove(G.b,m);push(m);G.arrows=[{m:m,color:'g'}];G.pzMsg=shown?'答案':'✓ 正確！';if(!shown)setTimeout(function(){Sound.win();},250);G.pzCls='over';render();
     panel('<div class="note"><div class="hd">'+(shown?'答案':'✓ '+(main?'正確':'這步也可以')+(first?'，一次答對！':''))+'</div><div>標準答案：<b>'+pz.cn+'</b>（'+pz.tags.join('，')+'）</div><div class="sub">後續變化：'+pz.line.join(' ')+'</div></div>');
     tools([{t:PZ.i+1<PZ.list.length?'下一題 ▶':'完成',p:1,f:pzNext}]);
   }
   function pzSolved(){
-    var first=G.tries===0&&!G.helped;
+    var first=G.tries===0&&!G.helped;if(!G.solved&&!G.helped)setTimeout(function(){Sound.win();},300);
     if(!G.solved){G.solved=true;if(PZ.placement){if(first)PZ.score++;}else{P.puzzles[G.pzId]={t:Date.now(),first:first};saveP();}}
     G.pzMsg='✓ 正確！'+(G.pz.name?'（'+G.pz.name+'）':'');G.pzCls='over';render();
     panel('<div class="note"><div class="hd">✓ 解開了'+(first?'，一次答對！':'')+'</div><div class="sub">完整解法：'+G.pz.cn.join(' ')+'</div>'+(G.pz.name?'<div>殺法：<b>'+G.pz.name+'</b></div>':'')+'</div>');
@@ -472,7 +486,7 @@ var Game=(function(){
     var i=0;(function step(){if(stale(tok))return;if(i>=G.pz.sol.length){G.pzMsg='答案：'+G.pz.cn.join(' ');render();
       panel('<div class="note"><div class="hd">答案</div><div>'+G.pz.cn.join(' ')+'</div>'+(G.pz.name?'<div class="sub">殺法：'+G.pz.name+'</div>':'')+'</div>');
       tools([{t:PZ.i+1<PZ.list.length?'下一題 ▶':'完成',p:1,f:pzNext}]);if(PZ.placement&&auto)setTimeout(pzNext,1500);return;}
-      push(G.pz.sol[i]);i++;render();setTimeout(step,650);})();
+      Sound.forMove(G.b,G.pz.sol[i]);push(G.pz.sol[i]);i++;render();setTimeout(step,650);})();
   }
   function pzNext(){
     if(PZ.i+1<PZ.list.length){PZ.i++;loadPuzzle();return;}
@@ -560,7 +574,7 @@ var Game=(function(){
     var player=r.red===uid?0:r.black===uid?1:-1;
     if(G.moves.length!==r.moves.length||G.player!==player){
       var o=G;G=newG('friend');['room','tok','entered','startedNote','awayT','awaySince','awayLeft','lat','closed'].forEach(function(k){G[k]=o[k];});r.moves.forEach(function(m){push(m);});G.over=false;G.winner=null;
-      if(r.moves.length>o.moves.length&&o.moves.length){var lb=posAt(r.moves.length-1),lm=r.moves[r.moves.length-1];if(((r.moves.length-1)%2)!==player)feed.unshift({ai:true,who:'對手',cn:moveToCN(lb.b,lm),desc:describeMove(lb.b,lm,r.moves.length-1),ply:r.moves.length-1});}
+      if(r.moves.length>o.moves.length&&o.moves.length){var lb=posAt(r.moves.length-1),lm=r.moves[r.moves.length-1];if(((r.moves.length-1)%2)!==player){Sound.forMove(lb.b,lm);}if(((r.moves.length-1)%2)!==player)feed.unshift({ai:true,who:'對手',cn:moveToCN(lb.b,lm),desc:describeMove(lb.b,lm,r.moves.length-1),ply:r.moves.length-1});}
     }
     G.player=player<0?0:player;G.spectator=player<0;G.roomStatus=r.status;G.roomData=r;
     if(!G.spectator&&!G.entered&&(r.status==='waiting'||r.status==='playing')){G.entered=true;Online.enterRoom(G.room);}
@@ -589,7 +603,7 @@ var Game=(function(){
     var ad=$('accDraw');if(ad)ad.onclick=function(){Online.acceptDraw(G.room);};
   }
   function friendMove(m){
-    var len=G.moves.length,tok=G.tok;push(m);
+    var len=G.moves.length,tok=G.tok;Sound.forMove(G.b,m);push(m);
     var end=null;if(G.over)end={result:G.winner===0?'red':G.winner===1?'black':'draw',reason:G.winner===-1?'repeat':'mate'};
     G.over=false;G.sentAt=performance.now();G.sentLen=len+1;render();
     var t0=performance.now(),gg=G;Online.sendMove(G.room,m,len,end,G.moves.slice()).then(function(){gg.lat=(performance.now()-t0)/1000;if(G===gg)renderStatus();}).catch(function(e){toast('送出失敗，重新同步：'+e.message);var id=G.room;startFriend(id);});
@@ -603,6 +617,7 @@ var Game=(function(){
   function friendEnd(r){
     if(G.spectator||G.closed||r.status==='closed'||P.friendDone&&P.friendDone[G.room])return;
     P.friendDone=P.friendDone||{};P.friendDone[G.room]=1;
+    setTimeout(function(){if(G.winner===-1)Sound.draw();else if(G.winner===G.player)Sound.win();else Sound.lose();},350);
     var score=G.winner===-1?0.5:G.winner===G.player?1:0,oppR=G.player===0?(r.blackRating||1200):(r.redRating||1200),delta=elo(P.rating,oppR,score,24);
     P.rating+=delta;G.endInfo='Rating '+(delta>=0?'+':'')+delta+' → '+P.rating;
     G.record={mode:'friend',opp:(G.player===0?r.blackName:r.redName)||'好友',oppRating:oppR,player:G.player,moves:r.moves.slice(),score:score,rated:true,delta:delta,fen:null,level:4};

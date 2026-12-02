@@ -1,5 +1,5 @@
 /* ===== app core: storage, router, engine client, list screens ===== */
-var APP_VERSION='v2.0',APP_DATE='2026-11-28';
+var APP_VERSION='v2.2',APP_DATE='2026-12-02';
 var $=function(id){return document.getElementById(id);};
 function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
 function toast(t){var el=$('toast');el.textContent=t;el.classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(function(){el.classList.remove('on');},2200);}
@@ -260,10 +260,11 @@ function renderProfile(){
   if(on)acct=Online.anon?'<button class="item" id="pBind"><span class="t"><b>訪客帳號（只存在這台手機）</b><small>設定密碼後，換手機也能登入，分數不會遺失</small></span><span class="badge">綁定</span></button>'
     :'<div class="item"><span class="t"><b>帳號：'+esc(P.name)+'</b><small>已綁定，在任何手機用暱稱＋密碼登入即可</small></span><span class="badge done">已登入</span></div>';
   if(on)acct+='<button class="item" id="pLogin"><span class="t"><b>'+(Online.anon?'登入其他帳號':'登出／切換帳號')+'</b><small>'+(Online.anon?'已經有帳號了？':'換別人使用這台手機')+'</small></span><span class="badge">'+(Online.anon?'登入':'登出')+'</span></button>';
-  $('profileBox').innerHTML='<div class="list">'+acct+(on&&!Online.anon?'':'<button class="item" id="pName"><span class="t"><b>暱稱</b><small>'+(esc(P.name)||'未設定')+'</small></span><span class="badge">修改</span></button>')+
+  $('profileBox').innerHTML='<div class="list">'+'<button class="item" id="pSound"><span class="t"><b>🔊 音效</b><small>落子、吃子、將軍、勝負的聲音</small></span><span class="badge'+(P.sound===false?'':' done')+'">'+(P.sound===false?'已關閉':'已開啟')+'</span></button>'+acct+(on&&!Online.anon?'':'<button class="item" id="pName"><span class="t"><b>暱稱</b><small>'+(esc(P.name)||'未設定')+'</small></span><span class="badge">修改</span></button>')+
    '<button class="item" id="pExport"><span class="t"><b>複製最近一盤棋譜</b><small>貼給 Claude 可以深入講解</small></span><span class="badge">複製</span></button>'+
    '<button class="item" id="pReset"><span class="t"><b>清除本機資料</b><small>Rating、紀錄、課程進度</small></span><span class="badge">清除</span></button></div>'+
    '<p class="foot">版本 '+APP_VERSION+'（'+APP_DATE+' 更新）<br>'+(window.Online&&Online.ready?'已連線（ID：'+Online.uid.slice(0,6)+'…）':esc(window.Online&&Online.reason||'離線模式'))+'</p>';
+  $('pSound').onclick=function(){P.sound=P.sound===false;saveP();if(P.sound!==false)Sound.move();renderProfile();};
   var pn=$('pName');if(pn)pn.onclick=function(){askNickOnly(renderProfile);};
   var pb=$('pBind');if(pb)pb.onclick=function(){askAccount(renderProfile,'bind');};
   var pl=$('pLogin');if(pl)pl.onclick=function(){if(Online.anon)askAccount(renderProfile,'login');else{Online.logout().then(function(){toast('已登出');go('home');});}};
